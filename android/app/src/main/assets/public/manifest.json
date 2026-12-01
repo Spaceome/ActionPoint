@@ -1,0 +1,16 @@
+{
+  "name": "AP 任务管理",
+  "short_name": "AP管理",
+  "description": "多人协同跟进行动项，超期自动提醒",
+  "start_url": "./?sharecode=H5N37P3LSD",
+  "scope": "./",
+  "id": "./?sharecode=H5N37P3LSD",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f6fb",
+  "theme_color": "#2563eb",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

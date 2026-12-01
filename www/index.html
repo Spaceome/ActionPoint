@@ -1,3 +1,1277 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>AP 任务管理</title></head>
-<body>应用启动时将加载线上版本。</body></html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#2563eb" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="AP管理" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<title>AP 任务管理</title>
+<script>
+  // 打开时判定终端：手机走单列移动布局，电脑保持四栏看板
+  (function () {
+    var ua = navigator.userAgent || '';
+    var mobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)
+      || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua))
+      || window.innerWidth <= 768;
+    document.documentElement.className += (mobile ? ' device-mobile' : ' device-desktop');
+  })();
+</script>
+<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --blue: #2563eb;
+    --blue-soft: #e8efff;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --green: #15803d;
+    --green-soft: #f0fdf4;
+    --shadow: 0 1px 3px rgba(16,24,40,.08), 0 8px 24px rgba(16,24,40,.04);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; }
+  .hidden { display: none !important; }
+  button { font: inherit; cursor: pointer; }
+  input, textarea, select { font: inherit; color: var(--ink); }
+
+  /* 登录 */
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(160deg, #eef3ff 0%, #f8fafc 55%, #fff 100%); }
+  .login-card { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 34px; }
+  .login-logo { width: 46px; height: 46px; border-radius: 13px; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 19px; margin-bottom: 18px; }
+  .login-card h1 { margin: 0 0 6px; font-size: 23px; }
+  .login-card .sub { margin: 0 0 24px; color: var(--muted); }
+  .field { margin-bottom: 15px; }
+  .field label { display: block; font-weight: 600; margin-bottom: 7px; font-size: 13px; }
+  .field input, .field textarea, .field select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; outline: none; }
+  .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
+  /* 处理人一栏：标签与选择器同一横行 */
+  .field.inline { display: flex; align-items: flex-start; gap: 12px; }
+  .field.inline > label { flex: 0 0 132px; width: 132px; margin: 0; padding-top: 9px; text-align: right; line-height: 1.5; }
+  .field.inline > .inline-body { flex: 1; min-width: 0; }
+  @media (max-width: 560px) {
+    .field.inline { display: block; }
+    .field.inline > label { width: auto; padding-top: 0; margin-bottom: 7px; text-align: left; }
+  }
+  .code-row { display: flex; gap: 8px; }
+  .code-row input { flex: 1; }
+  .btn { border: 0; border-radius: 9px; padding: 10px 16px; font-weight: 600; background: var(--blue); color: #fff; transition: filter .15s; }
+  .btn:hover { filter: brightness(.94); }
+  .btn:disabled { opacity: .6; cursor: not-allowed; }
+  .btn-ghost { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .btn-danger { background: var(--red); }
+  .btn-sm { padding: 6px 11px; font-size: 12px; }
+  .btn-block { width: 100%; }
+  .login-msg { min-height: 20px; margin: 8px 0 0; font-size: 13px; color: var(--red); }
+  .login-msg.ok { color: var(--green); }
+  .hint { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.7; }
+
+  /* 主界面 */
+  header.top { background: var(--panel); border-bottom: 1px solid var(--line); padding: 14px 28px; display: flex; align-items: center; gap: 14px; position: sticky; top: 0; z-index: 20; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; }
+  .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .top-right { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px 12px; color: var(--muted); font-size: 13px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  main { max-width: 1500px; margin: 0 auto; padding: 22px 28px 50px; }
+  .banner { border-radius: 11px; padding: 13px 16px; margin-bottom: 18px; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .banner.danger { background: var(--red-soft); border: 1px solid #fecaca; color: var(--red); }
+  .banner .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; margin-bottom: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .stat .label { color: var(--muted); font-size: 12px; }
+  .stat .num { font-size: 28px; font-weight: 800; margin-top: 5px; }
+  .stat.todo .num { color: var(--blue); }
+  .stat.doing .num { color: var(--amber); }
+  .stat.done .num { color: var(--green); }
+  .stat.overdue .num { color: var(--red); }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .toolbar input[type=text], .toolbar select { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; outline: none; }
+  .toolbar input[type=text] { min-width: 230px; }
+  .toolbar .spacer { flex: 1; }
+  .toolbar label.chk { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .board { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; align-items: start; }
+  .col { background: #eef1f7; border-radius: 14px; padding: 12px; min-height: 220px; }
+  .col-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 12px; font-weight: 700; }
+  .col-head .count { margin-left: auto; background: #fff; border-radius: 20px; padding: 2px 9px; font-size: 12px; color: var(--muted); }
+  .bar { width: 4px; height: 16px; border-radius: 3px; background: var(--blue); }
+  .col.doing .bar { background: var(--amber); }
+  .col.done .bar { background: var(--green); }
+  .col.overdue .bar { background: var(--red); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 11px; padding: 13px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(16,24,40,.04); cursor: pointer; transition: transform .12s, box-shadow .12s; }
+  .card:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+  .card.overdue { border-color: #fecaca; background: #fffafa; }
+  .card-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 700; background: #f1f5f9; color: #475569; }
+  .p-urgent { background: var(--red-soft); color: var(--red); }
+  .p-high { background: var(--amber-soft); color: var(--amber); }
+  .p-normal { background: var(--blue-soft); color: var(--blue); }
+  .p-low { background: #f1f5f9; color: #64748b; }
+  .due { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .due.late { color: var(--red); font-weight: 700; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+  .card .desc { margin: 0 0 10px; color: var(--muted); font-size: 12px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card .meta { font-size: 11px; color: #9ca3af; line-height: 1.7; }
+  .card .foot { margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--line); display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .tag-overdue { color: var(--red); font-weight: 700; }
+  .empty { text-align: center; color: #9ca3af; padding: 26px 8px; font-size: 12px; }
+
+  /* 弹窗 */
+  .modal { position: fixed; inset: 0; background: rgba(15,23,42,.42); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+  .modal-box { background: #fff; border-radius: 16px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; box-shadow: 0 20px 60px rgba(15,23,42,.2); }
+  .modal-box.wide { max-width: 720px; }
+  .modal-head { padding: 20px 24px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .modal-head h2 { margin: 0; font-size: 18px; }
+  .modal-head .x { margin-left: auto; border: 0; background: transparent; font-size: 22px; color: var(--muted); line-height: 1; }
+  .modal-body { padding: 20px 24px; }
+  .modal-foot { padding: 14px 24px 20px; display: flex; justify-content: flex-end; gap: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .detail-info { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 18px; }
+  .detail-info h3 { margin: 0 0 8px; font-size: 17px; }
+  .detail-info p { margin: 0 0 10px; white-space: pre-wrap; line-height: 1.7; }
+  .kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 14px; font-size: 12px; color: var(--muted); }
+  .warnbox { margin: 12px 0; padding: 10px 12px; border-radius: 9px; background: var(--red-soft); color: var(--red); font-size: 12px; font-weight: 600; }
+  .timeline { margin: 14px 0 20px; border-left: 2px solid var(--line); padding-left: 14px; }
+  .tl-item { position: relative; padding-bottom: 14px; }
+  .tl-item::before { content: ''; position: absolute; left: -20px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--blue); }
+  .tl-item .tl-meta { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .tl-item .tl-text { white-space: pre-wrap; line-height: 1.6; }
+  .mail-note { margin-top: 18px; font-size: 11px; color: var(--muted); }
+  .picker { max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: 8px; background: #fff; }
+  .pick { display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .pick:hover { background: var(--blue-soft); }
+  .pick input { accent-color: var(--blue); }
+  .pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-btn { border: 0; background: transparent; color: var(--blue); font-size: 12px; padding: 2px 4px; cursor: pointer; }
+  .user-email { color: #3730a3; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 20px; padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .add-row { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }
+  .add-row input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; outline: none; }
+  .add-row input:focus { border-color: var(--blue); }
+  .extra-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .extra-pick { display: inline-flex; align-items: center; gap: 6px; background: var(--blue-soft); color: var(--blue); border-radius: 20px; padding: 4px 6px 4px 10px; font-size: 12px; }
+  .extra-pick button { border: 0; background: transparent; color: var(--blue); font-size: 14px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  .transfer-note { margin: 10px 0 16px; padding: 10px 12px; border-radius: 9px; background: var(--blue-soft); color: var(--blue); font-size: 12px; line-height: 1.6; }
+  .transfer-current { margin-bottom: 14px; }
+
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; z-index: 100; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  #toast.show { opacity: 1; }
+  @media (max-width: 1000px) {
+    .board, .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+  @media (max-width: 620px) {
+    main { padding: 16px; }
+    header.top { padding: 12px 16px; }
+    .board, .stats, .grid2, .kv { grid-template-columns: 1fr; }
+    .toolbar input[type=text] { min-width: 100%; }
+  }
+
+  /* 终端适配：手机端（打开时由脚本判定并添加 device-mobile） */
+  html.device-mobile body { -webkit-text-size-adjust: 100%; }
+  html.device-mobile #loginView { padding: 14px; align-items: flex-start; }
+  html.device-mobile .login-card { padding: 22px 18px; border-radius: 14px; }
+  html.device-mobile .login-card h1 { font-size: 21px; }
+  html.device-mobile header.top { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
+  html.device-mobile .brand { font-size: 15px; }
+  html.device-mobile .brand-mark { width: 28px; height: 28px; font-size: 12px; }
+  html.device-mobile .top-right { width: 100%; margin-left: 0; justify-content: flex-start; gap: 8px 10px; font-size: 12px; }
+  html.device-mobile #mailNote { display: none; }
+  html.device-mobile .user-email { white-space: normal; word-break: break-all; font-size: 11px; padding: 3px 8px; }
+  html.device-mobile main { padding: 14px 12px 40px; }
+  html.device-mobile .banner { padding: 11px 12px; font-size: 12px; }
+  html.device-mobile .stats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; margin-bottom: 14px; }
+  html.device-mobile .stat { padding: 12px; }
+  html.device-mobile .stat .num { font-size: 24px; }
+  html.device-mobile .toolbar { gap: 8px; margin-bottom: 14px; }
+  html.device-mobile .toolbar input[type=text] { min-width: 100%; flex: 1 1 100%; }
+  html.device-mobile .toolbar select { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  html.device-mobile .toolbar .spacer { display: none; }
+  html.device-mobile .toolbar .btn { flex: 1 1 calc(50% - 4px); padding: 9px 8px; }
+  html.device-mobile .toolbar label.chk { flex: 1 1 100%; }
+  html.device-mobile .board { grid-template-columns: 1fr; gap: 12px; }
+  html.device-mobile .col { padding: 10px; min-height: 0; }
+  html.device-mobile .col-head { padding-bottom: 10px; }
+  html.device-mobile .card { padding: 12px; }
+  html.device-mobile .modal { padding: 8px; align-items: flex-end; }
+  html.device-mobile .modal-box, html.device-mobile .modal-box.wide { max-width: 100%; max-height: 94vh; border-radius: 14px 14px 0 0; }
+  html.device-mobile .modal-head { padding: 14px 16px 12px; }
+  html.device-mobile .modal-body { padding: 14px 16px; }
+  html.device-mobile .modal-foot { padding: 12px 16px 16px; flex-wrap: wrap; }
+  html.device-mobile .modal-foot .btn { flex: 1 1 auto; }
+  html.device-mobile .grid2, html.device-mobile .kv { grid-template-columns: 1fr; }
+  html.device-mobile .field.inline { display: block; }
+  html.device-mobile .field.inline > label { width: auto; padding-top: 0; margin-bottom: 7px; text-align: left; }
+  html.device-mobile .add-row { flex-wrap: wrap; }
+  html.device-mobile .add-row input { flex: 1 1 calc(50% - 4px); }
+  html.device-mobile .add-row .btn { flex: 1 1 100%; }
+  html.device-mobile #toast { width: calc(100% - 24px); text-align: center; bottom: 16px; }
+  @media (min-width: 700px) {
+    html.device-mobile .board { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo">AP</div>
+    <h1>AP 任务管理</h1>
+    <p class="sub">多人协同跟进行动项，超期自动提醒</p>
+    <form id="loginForm">
+      <div class="field">
+        <label for="loginEmail">邮箱（同时作为登录账号）</label>
+        <input id="loginEmail" type="email" autocomplete="email" placeholder="name@company.com" />
+      </div>
+      <div class="field">
+        <label for="loginCode">邮箱验证码</label>
+        <div class="code-row">
+          <input id="loginCode" type="text" inputmode="numeric" placeholder="6 位验证码" />
+          <button id="sendCodeBtn" type="button" class="btn btn-ghost btn-sm">获取验证码</button>
+        </div>
+      </div>
+      <p id="loginMsg" class="login-msg"></p>
+      <button id="loginSubmit" type="submit" class="btn btn-block">登录 / 注册</button>
+    </form>
+    <div class="hint">首次登录会自动注册账号。验证码由邮件发送，未设置密码，输入验证码即可进入。</div>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header class="top">
+    <div class="brand"><span class="brand-mark">AP</span><span>AP 任务管理</span></div>
+    <div class="top-right">
+      <span id="mailNote">邮件提醒接口：未启用</span>
+      <button id="refreshBtn" class="btn btn-ghost btn-sm">刷新</button>
+      <span class="avatar" id="avatar">我</span>
+      <span id="userName"></span>
+      <span id="userEmail" class="user-email"></span>
+      <button id="editNameBtn" class="link-btn">修改姓名</button>
+      <button id="installBtn" class="btn btn-ghost btn-sm hidden">安装到桌面</button>
+      <button id="logoutBtn" class="btn btn-ghost btn-sm">退出</button>
+    </div>
+  </header>
+  <main>
+    <div id="overdueBanner" class="banner danger hidden"><span class="dot"></span><span id="overdueBannerText"></span></div>
+    <div class="stats">
+      <div class="stat todo"><div class="label">待办事宜</div><div class="num" id="statTodo">0</div></div>
+      <div class="stat doing"><div class="label">处理中</div><div class="num" id="statDoing">0</div></div>
+      <div class="stat done"><div class="label">完成事项</div><div class="num" id="statDone">0</div></div>
+      <div class="stat overdue"><div class="label">已超期</div><div class="num" id="statOverdue">0</div></div>
+    </div>
+    <div class="toolbar">
+      <input id="searchInput" type="text" placeholder="搜索标题、描述、发布人或处理人" />
+      <select id="priorityFilter"><option value="all">全部优先级</option><option value="urgent">紧急</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select>
+      <select id="assigneeFilter"><option value="all">全部处理人</option></select>
+      <label class="chk"><input id="mineOnly" type="checkbox" /> 只看我发布的</label>
+      <span class="spacer"></span>
+      <button id="exportBtn" class="btn btn-ghost btn-sm" title="导出全部 AP 为 Excel 文件">导出 Excel</button>
+      <button id="importBtn" class="btn btn-ghost btn-sm" title="按 AP编号或标题匹配：已有任务更新状态，新任务则导入">导入 Excel</button>
+      <input id="importFile" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+      <button id="newApBtn" class="btn">+ 新建 AP</button>
+    </div>
+    <div class="board">
+      <section class="col todo"><div class="col-head"><span class="bar"></span>待办事宜<span class="count" id="cntTodo">0</span></div><div id="listTodo"></div></section>
+      <section class="col doing"><div class="col-head"><span class="bar"></span>处理中<span class="count" id="cntDoing">0</span></div><div id="listDoing"></div></section>
+      <section class="col done"><div class="col-head"><span class="bar"></span>完成事项<span class="count" id="cntDone">0</span></div><div id="listDone"></div></section>
+      <section class="col overdue"><div class="col-head"><span class="bar"></span>已超期<span class="count" id="cntOverdue">0</span></div><div id="listOverdue"></div></section>
+    </div>
+  </main>
+</div>
+
+<div id="createModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>新建 AP</h2><button class="x" data-close="createModal">&times;</button></div>
+    <div class="modal-body">
+      <div class="field"><label for="createTitle">标题 *</label><input id="createTitle" maxlength="120" placeholder="要推进的事项" /></div>
+      <div class="field"><label for="createDesc">说明</label><textarea id="createDesc" rows="3" placeholder="背景、目标、交付标准"></textarea></div>
+      <div class="field"><label for="createPriority">优先级</label><select id="createPriority"><option value="normal">普通</option><option value="high">高</option><option value="urgent">紧急</option><option value="low">低</option></select></div>
+      <div class="field inline">
+        <label>处理人（可多选；对方不在线也能指派）</label>
+        <div class="inline-body">
+          <div id="createAssignees" class="picker"></div>
+          <div class="add-row">
+            <input id="extraName" type="text" maxlength="20" placeholder="姓名（选填）" />
+            <input id="extraEmail" type="email" placeholder="处理人邮箱" />
+            <button id="addExtraBtn" type="button" class="btn btn-ghost btn-sm">添加</button>
+          </div>
+          <div id="extraPicks" class="extra-picks"></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6;">未注册或未登录过的人也可指派：填写其邮箱即可，对方首次登录后能看到指派给自己的 AP。</div>
+        </div>
+      </div>
+      <div class="field"><label for="createDue">截止时间 *</label><input id="createDue" type="datetime-local" /></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close="createModal">取消</button><button id="createSubmit" class="btn">发布 AP</button></div>
+  </div>
+</div>
+
+<div id="detailModal" class="modal hidden">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2>AP 详情</h2><button class="x" data-close="detailModal">&times;</button></div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-foot" id="detailFoot"></div>
+  </div>
+</div>
+
+<div id="transferModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2>转交 AP</h2><button class="x" data-close="transferModal">&times;</button></div>
+    <div class="modal-body">
+      <div id="transferCurrent" class="detail-info transfer-current"></div>
+      <div class="transfer-note">转交后，所选人员将接手该 AP，原处理人不再显示在处理人列表中；进展记录和当前状态保留，新处理人可继续更新。</div>
+      <div class="field inline">
+        <label>新处理人（可多选）</label>
+        <div class="inline-body"><div id="transferAssignees" class="picker"></div></div>
+      </div>
+      <div class="field inline">
+        <label>或手动添加（对方无需在线、无需注册）</label>
+        <div class="inline-body">
+          <div class="add-row">
+            <input id="transferExtraName" type="text" maxlength="20" placeholder="姓名（选填）" />
+            <input id="transferExtraEmail" type="email" placeholder="处理人邮箱" />
+            <button id="transferAddBtn" type="button" class="btn btn-ghost btn-sm">添加</button>
+          </div>
+          <div id="transferExtraPicks" class="extra-picks"></div>
+        </div>
+      </div>
+      <div class="field"><label for="transferReason">转交说明（选填）</label><textarea id="transferReason" rows="2" placeholder="例如：我暂时无法跟进，请接手"></textarea></div>
+      <p id="transferMsg" class="login-msg"></p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" data-close="transferModal">取消</button><button id="transferSubmit" class="btn">确认转交</button></div>
+  </div>
+</div>
+
+<div id="profileModal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2 id="profileTitle">完善个人资料</h2></div>
+    <div class="modal-body">
+      <p id="profileIntro" style="margin:0 0 10px;color:var(--muted);line-height:1.7;font-size:13px;"></p>
+      <div id="profileEmail" style="margin:0 0 16px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:600;word-break:break-all;"></div>
+      <div class="field"><label for="realNameInput">真实姓名 *</label><input id="realNameInput" maxlength="20" placeholder="请输入你的真实姓名" /></div>
+      <p id="profileMsg" class="login-msg"></p>
+    </div>
+    <div class="modal-foot"><button id="cancelProfileBtn" class="btn btn-ghost">取消</button><button id="saveRealNameBtn" class="btn">保存姓名</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var cloud = null, session = null, user = null;
+  var aps = [], progressMap = {}, profiles = [], reminders = [], profileMap = {}, profileRequired = false;
+  var extraAssignees = [], transferExtra = [];
+  var pendingOtp = null, resendLeft = 0, resendTimer = null, currentApId = null;
+  var filters = { q: '', priority: 'all', assignee: 'all', mine: false };
+
+  // 邮件提醒接口预留：当前不实际发信，待配置邮件通道后把 enabled 改为 true 并接入发送实现。
+  var MAIL_REMINDER_CONFIG = { enabled: false, provider: 'smtp', host: '', port: 465, from: '' };
+  function sendOverdueEmailStub(payload) {
+    if (!MAIL_REMINDER_CONFIG.enabled) {
+      console.info('[邮件提醒接口预留] 未启用，已生成待发送内容：' + payload.subject);
+      return Promise.resolve({ sent: false, reason: 'disabled' });
+    }
+    console.info('[邮件提醒接口预留] 已进入发送队列，等待邮件通道接入：' + payload.subject);
+    return Promise.resolve({ sent: false, reason: 'channel_not_configured' });
+  }
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._timer); t._timer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+  }
+  function loginMsg(msg, ok) { var el = $('loginMsg'); el.textContent = msg || ''; el.className = 'login-msg' + (ok ? ' ok' : ''); }
+  function uid() { return user && (user.id || user.sub) ? (user.id || user.sub) : ''; }
+  function uemail() {
+    if (user && user.email) return user.email;
+    if (user && user.user_metadata && user.user_metadata.email) return user.user_metadata.email;
+    var p = profileMap[uid()];
+    return (p && p.email) || '';
+  }
+  function realNameOf(id) { var p = profileMap[id]; return p && p.real_name ? p.real_name : ''; }
+  function uname() { return realNameOf(uid()) || ((user && user.name && user.name !== '用户') ? user.name : '') || uemail().split('@')[0] || '用户'; }
+  function shortName(s) { return (s || '用户').slice(0, 1).toUpperCase(); }
+  function nameByEmail(email, fallback) {
+    var p = profiles.filter(function (x) { return x.email === email; })[0];
+    return (p && (p.real_name || p.display_name)) || fallback || email || '';
+  }
+  function displayFor(userId, fallback) { return realNameOf(userId) || fallback || ''; }
+  function assigneeList(ap) {
+    if (Array.isArray(ap.assignees) && ap.assignees.length) {
+      return ap.assignees.map(function (a) { return { email: a.email, name: nameByEmail(a.email, a.name) }; });
+    }
+    if (ap.assignee_email) return [{ email: ap.assignee_email, name: nameByEmail(ap.assignee_email, ap.assignee_name) }];
+    return [];
+  }
+  function validRealName(s) {
+    s = String(s || '').trim();
+    return s.length >= 2 && s.length <= 20 && !/^\d+$/.test(s) && /^[\u4e00-\u9fa5a-zA-Z·.\s]+$/.test(s);
+  }
+  function updateIdentity() {
+    var n = uname(), mail = uemail();
+    $('userName').textContent = n;
+    $('userEmail').textContent = '登录邮箱：' + (mail || '未获取，请重新登录一次');
+    $('avatar').textContent = shortName(n);
+    if ($('profileEmail')) $('profileEmail').textContent = '当前登录邮箱：' + (mail || '未获取');
+  }
+  function isoDay(v) { var d = new Date(v); return isNaN(d.getTime()) ? '-' : (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function daysLate(v) { return Math.max(1, Math.ceil((Date.now() - new Date(v).getTime()) / 86400000)); }
+  function effStatus(ap) {
+    if (ap.status === 'done') return 'done';
+    if (new Date(ap.due_at).getTime() < Date.now()) return 'overdue';
+    return ap.status === 'doing' ? 'doing' : 'todo';
+  }
+  var STATUS_LABELS = { todo: '待办事宜', doing: '处理中', done: '完成事项', overdue: '已超期' };
+  function statusLabel(s) { return STATUS_LABELS[s] || '待办事宜'; }
+  // 同时兼容状态字符串与 AP 对象（含超期派生状态）
+  function statusText(v) {
+    if (v && typeof v === 'object') return statusLabel(effStatus(v));
+    return STATUS_LABELS[v] || v || '待办事宜';
+  }
+  function priorityText(p) { return { urgent: '紧急', high: '高', normal: '普通', low: '低' }[p] || '普通'; }
+
+  function handleError(err, fallback) {
+    var kind = err && (err.kind || err.code);
+    if (kind === 'unauthenticated' || kind === 'invalid_grant' || (err && err.status === 401)) {
+      showLogin(); toast('登录状态已失效，请重新登录'); return;
+    }
+    toast((err && err.message) || fallback || '操作失败，请稍后重试');
+  }
+
+  /* ---------- 登录 ---------- */
+  function initCloud() {
+    var cfg = window.AP_CLOUD_CONFIG;
+    if (!window.WorkBuddyCloud || !cfg) {
+      loginMsg('应用组件加载失败，请检查网络后刷新页面'); return false;
+    }
+    cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
+      endpoint: cfg.endpoint,
+      oauthRelayBaseUrl: cfg.oauthRelayBaseUrl,
+      publishableKey: cfg.publishableKey
+    });
+    return true;
+  }
+
+  async function restoreAuth() {
+    try {
+      var r = await cloud.auth.getSession();
+      if (r.error) throw r.error;
+      if (r.data && r.data.user) { session = r.data; user = r.data.user; await enterApp(); }
+      else showLogin();
+    } catch (e) { showLogin(); }
+  }
+
+  function showLogin() { $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
+  function showApp() { $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); }
+
+  function startResend() {
+    clearInterval(resendTimer); resendLeft = 60;
+    $('sendCodeBtn').disabled = true;
+    resendTimer = setInterval(function () {
+      resendLeft -= 1;
+      $('sendCodeBtn').textContent = resendLeft > 0 ? resendLeft + ' 秒后重发' : '获取验证码';
+      if (resendLeft <= 0) { clearInterval(resendTimer); $('sendCodeBtn').disabled = false; }
+    }, 1000);
+  }
+
+  async function sendEmailCode() {
+    var email = $('loginEmail').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { loginMsg('请输入有效的邮箱地址'); return; }
+    $('sendCodeBtn').disabled = true; loginMsg('正在发送验证码…');
+    try {
+      var sent = await cloud.auth.sendOtp({ email: email });
+      if (sent.error) throw sent.error;
+      pendingOtp = { email: email, verificationId: sent.data.verificationId, isExistingUser: !!sent.data.isExistingUser };
+      loginMsg('验证码已发送，请查收邮件', true); startResend();
+    } catch (e) { handleError(e, '验证码发送失败'); loginMsg((e && e.message) || '验证码发送失败，请重试'); $('sendCodeBtn').disabled = false; }
+  }
+
+  async function submitEmailOtp(e) {
+    e.preventDefault();
+    var email = $('loginEmail').value.trim(), code = $('loginCode').value.trim();
+    if (!pendingOtp || pendingOtp.email !== email) { loginMsg('请先获取该邮箱的验证码'); return; }
+    if (!/^\d{4,8}$/.test(code)) { loginMsg('请输入收到的数字验证码'); return; }
+    $('loginSubmit').disabled = true; loginMsg('正在登录…');
+    try {
+      var v = await cloud.auth.verifyOtp({
+        email: pendingOtp.email, verificationId: pendingOtp.verificationId,
+        isExistingUser: pendingOtp.isExistingUser, token: code
+      });
+      if (v.error) throw v.error;
+      var s = (v.data && v.data.session) || null;
+      if (!s && !pendingOtp.isExistingUser && v.data && v.data.verificationToken && cloud.auth.signUp) {
+        var up = await cloud.auth.signUp({ email: pendingOtp.email, verificationToken: v.data.verificationToken });
+        s = (up.data && up.data.session) || null;
+      }
+      if (!s) { var cur = await cloud.auth.getSession(); s = cur.data; }
+      if (!s || !s.user) throw new Error('登录未完成，请重试');
+      session = s; user = Object.assign({}, s.user, { email: email }); pendingOtp = null; loginMsg('', true);
+      await enterApp(email);
+    } catch (err) {
+      loginMsg((err && err.message) || '登录失败，请确认验证码是否正确');
+    } finally { $('loginSubmit').disabled = false; }
+  }
+
+  /* ---------- 数据 ---------- */
+  async function ensureProfile(emailHint) {
+    if (!uid()) return null;
+    var mail = emailHint || uemail();
+    try {
+      var found = await cloud.database.from('profiles').select('*').eq('user_id', uid()).limit(1);
+      if (found.error) return null;
+      if (found.data && found.data.length) {
+        var row = found.data[0];
+        if (mail && !row.email) {
+          var up = await cloud.database.from('profiles').update({ email: mail }).eq('user_id', uid()).select();
+          if (!up.error && up.data && up.data.length) row = up.data[0];
+        }
+        profileMap[uid()] = row;
+        return row;
+      }
+      var ins = await cloud.database.from('profiles').insert({ display_name: uname(), email: mail || null }).select();
+      if (ins.error) return null;
+      var created = (ins.data || [])[0] || null;
+      if (created) profileMap[uid()] = created;
+      return created;
+    } catch (e) { return null; }
+  }
+
+  async function loadData() {
+    var res = await Promise.all([
+      cloud.database.from('aps').select('*').order('created_at', { ascending: false }),
+      cloud.database.from('ap_progress').select('*').order('created_at', { ascending: true }),
+      cloud.database.from('profiles').select('*'),
+      cloud.database.from('mail_reminders').select('*').order('created_at', { ascending: false })
+    ]);
+    for (var i = 0; i < res.length; i++) if (res[i].error) throw res[i].error;
+    aps = res[0].data || [];
+    progressMap = {};
+    (res[1].data || []).forEach(function (p) { (progressMap[p.ap_id] = progressMap[p.ap_id] || []).push(p); });
+    profiles = res[2].data || [];
+    profileMap = {};
+    profiles.forEach(function (p) { profileMap[p.user_id] = p; });
+    reminders = res[3].data || [];
+    renderAll();
+    await queueOverdueReminders();
+  }
+
+  async function enterApp(emailHint) {
+    showApp();
+    try {
+      var me = await ensureProfile(emailHint);
+      await loadData();
+      if (!uemail() && profileMap[uid()] && profileMap[uid()].email) {
+        user = Object.assign({}, user, { email: profileMap[uid()].email });
+      }
+      updateIdentity();
+      if (!me || !me.real_name) openProfile(true);
+    } catch (e) { handleError(e, '数据加载失败'); }
+  }
+
+  function openProfile(required) {
+    profileRequired = !!required;
+    var me = profileMap[uid()] || {};
+    $('profileTitle').textContent = required ? '请先填写真实姓名' : '修改姓名';
+    $('profileIntro').textContent = required
+      ? '系统要求使用真实姓名，填写后才能发布和处理 AP。姓名仅用于同事之间识别。'
+      : '请使用真实姓名，便于同事识别。修改后，新发布的 AP 和进展会显示新姓名。';
+    $('realNameInput').value = me.real_name || '';
+    $('profileEmail').textContent = '当前登录邮箱：' + (uemail() || '未获取');
+    $('profileMsg').textContent = '';
+    $('cancelProfileBtn').style.display = required ? 'none' : '';
+    $('profileModal').classList.remove('hidden');
+    setTimeout(function () { $('realNameInput').focus(); }, 60);
+  }
+
+  async function saveRealName() {
+    var name = $('realNameInput').value.trim();
+    if (!validRealName(name)) {
+      $('profileMsg').textContent = '请输入真实姓名（中文或英文，2-20 个字符，不能是纯数字）';
+      return;
+    }
+    var btn = $('saveRealNameBtn'); btn.disabled = true;
+    try {
+      var r = await cloud.database.from('profiles').update({ real_name: name, display_name: name })
+        .eq('user_id', uid()).select();
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.length) throw new Error('保存失败，请刷新后重试');
+      profileMap[uid()] = r.data[0];
+      user = Object.assign({}, user, { name: name });
+      updateIdentity();
+      $('profileModal').classList.add('hidden');
+      profileRequired = false;
+      renderAll();
+      toast('姓名已更新');
+    } catch (e) { $('profileMsg').textContent = (e && e.message) || '保存失败'; }
+    finally { btn.disabled = false; }
+  }
+
+  function filteredAps() {
+    var q = filters.q.trim().toLowerCase();
+    return aps.filter(function (ap) {
+      var hay = [ap.title, ap.description, displayFor(ap.owner_id, ap.owner_name), ap.assignee_name]
+        .concat(assigneeList(ap).map(function (a) { return a.name; })).join(' ').toLowerCase();
+      if (q && hay.indexOf(q) < 0) return false;
+      if (filters.priority !== 'all' && ap.priority !== filters.priority) return false;
+      if (filters.assignee !== 'all' && !assigneeList(ap).some(function (a) { return a.email === filters.assignee; })) return false;
+      if (filters.mine && ap.owner_id !== uid()) return false;
+      return true;
+    });
+  }
+
+  function renderAll() {
+    var buckets = { todo: [], doing: [], done: [], overdue: [] };
+    filteredAps().forEach(function (ap) { buckets[effStatus(ap)].push(ap); });
+    $('statTodo').textContent = buckets.todo.length;
+    $('statDoing').textContent = buckets.doing.length;
+    $('statDone').textContent = buckets.done.length;
+    $('statOverdue').textContent = buckets.overdue.length;
+    ['todo', 'doing', 'done', 'overdue'].forEach(function (k) {
+      $('cnt' + k.charAt(0).toUpperCase() + k.slice(1)).textContent = buckets[k].length;
+      $('list' + k.charAt(0).toUpperCase() + k.slice(1)).innerHTML = buckets[k].length
+        ? buckets[k].map(cardHtml).join('') : '<div class="empty">暂无事项</div>';
+    });
+    var banner = $('overdueBanner');
+    if (buckets.overdue.length) {
+      $('overdueBannerText').textContent = '有 ' + buckets.overdue.length + ' 项 AP 已超期，请尽快更新进展或标记为完成。';
+      banner.classList.remove('hidden');
+    } else banner.classList.add('hidden');
+    renderAssigneeOptions();
+    var pending = reminders.filter(function (r) { return r.status === 'pending'; }).length;
+    $('mailNote').textContent = MAIL_REMINDER_CONFIG.enabled
+      ? '邮件提醒已启用（待发送 ' + pending + ' 条）'
+      : '邮件提醒接口已预留（待发送 ' + pending + ' 条，未启用）';
+  }
+
+  function cardHtml(ap) {
+    var st = effStatus(ap), late = st === 'overdue';
+    var p = (progressMap[ap.id] || []).length;
+    var names = assigneeList(ap).map(function (a) { return a.name; });
+    var assigneeText = names.length ? (names.length <= 2 ? names.join('、') : names.slice(0, 2).join('、') + ' 等 ' + names.length + ' 人') : '未指定';
+    return '<article class="card' + (late ? ' overdue' : '') + '" data-id="' + ap.id + '">' +
+      '<div class="card-top"><span class="pill p-' + esc(ap.priority) + '">' + priorityText(ap.priority) + '</span>' +
+      '<span class="due' + (late ? ' late' : '') + '">截止 ' + isoDay(ap.due_at) + '</span></div>' +
+      '<h3>' + esc(ap.title) + '</h3>' +
+      '<p class="desc">' + esc(ap.description || '（无说明）') + '</p>' +
+      '<div class="meta">发布：' + esc(displayFor(ap.owner_id, ap.owner_name) || '未知') + '<br />处理：' + esc(assigneeText) + '</div>' +
+      '<div class="foot"><span>进展 ' + p + ' 条' + (late && ap.status !== 'done' ? ' · 原状态：' + statusLabel(ap.status) : '') + '</span>' +
+      '<span class="' + (late ? 'tag-overdue' : '') + '">' + (late ? '超期 ' + daysLate(ap.due_at) + ' 天' : statusText(st)) + '</span></div>' +
+      '</article>';
+  }
+
+  function allKnownPeople() {
+    var map = {};
+    profiles.forEach(function (p) {
+      if (p.email) map[p.email.toLowerCase()] = { email: p.email, name: p.real_name || p.display_name || p.email };
+    });
+    aps.forEach(function (ap) {
+      assigneeList(ap).forEach(function (a) {
+        if (a.email && !map[a.email.toLowerCase()]) map[a.email.toLowerCase()] = { email: a.email, name: a.name || a.email };
+      });
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  function renderAssigneeOptions() {
+    var opts = '<option value="all">全部处理人</option>';
+    allKnownPeople().forEach(function (p) {
+      opts += '<option value="' + esc(p.email) + '">' + esc(p.name) + '</option>';
+    });
+    $('assigneeFilter').innerHTML = opts;
+    if (filters.assignee !== 'all' && !Array.prototype.some.call($('assigneeFilter').options, function (o) { return o.value === filters.assignee; })) {
+      filters.assignee = 'all';
+    }
+    $('assigneeFilter').value = filters.assignee;
+  }
+
+  function renderPeoplePicker(elId, emptyText) {
+    var html = '';
+    allKnownPeople().forEach(function (p) {
+      html += '<label class="pick"><input type="checkbox" value="' + esc(p.email) + '" data-name="' + esc(p.name) + '" /><span>' + esc(p.name) + ' · ' + esc(p.email) + '</span></label>';
+    });
+    $(elId).innerHTML = html || '<div class="empty">' + (emptyText || '还没有可选用户，可在下方直接填写对方邮箱') + '</div>';
+  }
+
+  function renderAssigneePicker() {
+    renderPeoplePicker('createAssignees', '还没有可选用户，可在下方直接填写对方邮箱指派');
+  }
+
+  function renderExtraPicks() {
+    $('extraPicks').innerHTML = extraAssignees.map(function (a, i) {
+      return '<span class="extra-pick">' + esc(a.name) + ' · ' + esc(a.email) +
+        '<button type="button" data-remove-extra="' + i + '" title="移除">&times;</button></span>';
+    }).join('');
+  }
+
+  function addExtraAssignee() {
+    var email = $('extraEmail').value.trim().toLowerCase(), name = $('extraName').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('请输入有效的处理人邮箱'); return; }
+    if (email === uemail().toLowerCase()) { toast('自己请直接在上方列表勾选'); return; }
+    if (allKnownPeople().some(function (p) { return p.email.toLowerCase() === email; })) { toast('该用户已在上方列表，请直接勾选'); return; }
+    if (extraAssignees.some(function (a) { return a.email === email; })) { toast('已添加该处理人'); return; }
+    extraAssignees.push({ email: email, name: name || email.split('@')[0] });
+    $('extraEmail').value = ''; $('extraName').value = '';
+    renderExtraPicks();
+  }
+
+  /* ---------- Excel 导出 / 导入 ---------- */
+  function excelReady() {
+    if (typeof XLSX !== 'undefined') return true;
+    toast('Excel 组件未加载，请检查网络后刷新页面');
+    return false;
+  }
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function excelDate(v) {
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  // 进展记录单元格格式：【时间｜更新人】内容 ‖ 【时间｜更新人】内容
+  // ‖ 分隔多条进展，｜ 分隔时间与更新人，避免与常见正文冲突
+  function cleanProgressText(s) {
+    return String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').replace(/[【】｜‖]/g, function (c) {
+      return { '【': '[', '】': ']', '｜': '|', '‖': '||' }[c];
+    });
+  }
+  function exportProgress(ap) {
+    return (progressMap[ap.id] || []).map(function (p) {
+      var who = displayFor(p.owner_id, p.owner_name) || '成员';
+      return '【' + excelDate(p.created_at) + '｜' + cleanProgressText(who) + '】' + cleanProgressText(p.content);
+    }).join(' ‖ ');
+  }
+  function parseProgress(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return [];
+    return s.split(/\s*‖\s*/).map(function (part) {
+      part = part.trim();
+      if (!part) return null;
+      var m = part.match(/^【([^】]*)｜([^】]*)】\s*([\s\S]*)$/);
+      var time = m ? parseExcelDate(m[1].trim()) : null;
+      var name = m && m[2].trim() ? m[2].trim() : '成员';
+      var content = m ? (m[3] || '').trim() : part;
+      return content ? { time: time, name: name, content: content } : null;
+    }).filter(Boolean);
+  }
+  function exportExcel() {
+    if (!excelReady()) return;
+    var header = ['AP编号', '标题', '说明', '优先级', '状态', '处理人', '截止时间', '发布人', '发布人邮箱', '创建时间', '更新时间', '进展记录'];
+    var rows = aps.map(function (ap) {
+      var people = assigneeList(ap);
+      return {
+        'AP编号': ap.id,
+        '标题': ap.title || '',
+        '说明': ap.description || '',
+        '优先级': priorityText(ap.priority),
+        // 与导入更新共用同一套状态映射，不另定义状态函数
+        '状态': statusLabel(effStatus(ap)),
+        '处理人': people.map(function (a) { return a.name + (a.email ? '（' + a.email + '）' : ''); }).join('、'),
+        '截止时间': excelDate(ap.due_at),
+        '发布人': displayFor(ap.owner_id, ap.owner_name) || '',
+        '发布人邮箱': ap.owner_email || '',
+        '创建时间': excelDate(ap.created_at),
+        '更新时间': excelDate(ap.updated_at),
+        '进展记录': exportProgress(ap)
+      };
+    });
+    var ws = XLSX.utils.json_to_sheet(rows, { header: header });
+    ws['!cols'] = [{ wch: 12 }, { wch: 40 }, { wch: 50 }, { wch: 10 }, { wch: 12 }, { wch: 36 }, { wch: 18 }, { wch: 14 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 80 }];
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'AP');
+    XLSX.writeFile(wb, 'AP任务_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    toast('已导出 ' + rows.length + ' 条 AP');
+  }
+  function cell(row, names) {
+    for (var i = 0; i < names.length; i++) {
+      var v = row[names[i]];
+      if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+    }
+    return '';
+  }
+  function parseExcelDate(v) {
+    if (v === null || v === undefined || v === '') return null;
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+    if (typeof v === 'number') {
+      var d0 = new Date(Math.round((v - 25569) * 86400000));
+      return isNaN(d0.getTime()) ? null : d0;
+    }
+    var s = String(v).trim().replace(/\//g, '-');
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+    var d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function parsePriority(v) {
+    var s = String(v || '').trim().toLowerCase();
+    if (/紧急|urgent|高优先/.test(s)) return 'urgent';
+    if (/^高$|high/.test(s)) return 'high';
+    if (/^低$|low/.test(s)) return 'low';
+    return 'normal';
+  }
+  function parseStatus(v) {
+    var s = String(v || '').trim().toLowerCase();
+    if (/完成|done|closed/.test(s)) return 'done';
+    if (/处理中|进行中|doing|in progress/.test(s)) return 'doing';
+    return 'todo';
+  }
+  function parsePeople(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return [];
+    return s.split(/[、,，;；\n\r]+/).map(function (x) { return x.trim(); }).filter(Boolean).map(function (part) {
+      var m = part.match(/([^\s（）()<>\[\]]+@[^\s（）()<>\[\]]+)/);
+      var email = m ? m[1].toLowerCase() : '';
+      var name = part.replace(/[（）()<>\[\]]/g, ' ').replace(email, '').replace(/\s+/g, ' ').trim();
+      if (!name) name = email ? email.split('@')[0] : '处理人';
+      return { email: email, name: name };
+    });
+  }
+  async function importExcel(file) {
+    if (!excelReady()) return;
+    var btn = $('importBtn'); btn.disabled = true;
+    try {
+      var buf = await new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(fr.result); };
+        fr.onerror = reject;
+        fr.readAsArrayBuffer(file);
+      });
+      var wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      var sheet = wb.Sheets[wb.SheetNames[0]];
+      var rows = sheet ? XLSX.utils.sheet_to_json(sheet, { defval: '' }) : [];
+      if (!rows.length) { toast('文件中没有可导入的数据'); return; }
+      var created = 0, updated = 0, same = 0, fail = 0, errs = [];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        var line = i + 2;
+        var title = String(cell(row, ['标题', 'Title', 'title', 'AP标题']) || '').trim();
+        var idRaw = String(cell(row, ['AP编号', '编号', 'ID', 'id', 'ap_id']) || '').trim();
+        var existing = null;
+        if (idRaw) existing = aps.filter(function (a) { return String(a.id) === idRaw; })[0] || null;
+        if (!existing && title) existing = aps.filter(function (a) { return (a.title || '').trim() === title; })[0] || null;
+
+        // 命中已有 AP：只更新状态，不新建
+        if (existing) {
+          var statusRaw = cell(row, ['状态', 'Status', 'status']);
+          if (!String(statusRaw || '').trim()) { same++; continue; }
+          var newStatus = parseStatus(statusRaw);
+          if (existing.status === newStatus) { same++; continue; }
+          var up = await cloud.database.from('aps').update({
+            status: newStatus,
+            completed_at: newStatus === 'done' ? (existing.completed_at || new Date().toISOString()) : null
+          }).eq('id', existing.id).select();
+          if (up.error || !(up.data || []).length) {
+            fail++;
+            if (errs.length < 3) errs.push('第 ' + line + ' 行更新失败');
+            continue;
+          }
+          await cloud.database.from('ap_progress').insert({
+            ap_id: existing.id, owner_name: uname(),
+            content: 'Excel 导入更新状态：由' + statusLabel(existing.status) + '改为' + statusLabel(newStatus),
+            from_status: existing.status, to_status: newStatus
+          });
+          updated++;
+          continue;
+        }
+
+        // 未命中：新建 AP，标题和截止时间为必填
+        var due = parseExcelDate(cell(row, ['截止时间', '截止日期', '截止', 'Due', 'Due Date', 'due_at']));
+        if (!title || !due) {
+          fail++;
+          if (errs.length < 3) errs.push('第 ' + line + ' 行缺标题或截止时间');
+          continue;
+        }
+        var status = parseStatus(cell(row, ['状态', 'Status', 'status']));
+        var people = parsePeople(cell(row, ['处理人', '处理人（可多选）', '处理人（可多选；对方不在线也能指派）', '新处理人', 'Assignee', 'assignee', '负责人']));
+        var ownerName = String(cell(row, ['发布人', '发布人姓名', 'Owner', 'owner_name', '创建人']) || '').trim() || uname();
+        var ownerEmail = String(cell(row, ['发布人邮箱', 'Owner Email', 'owner_email']) || '').trim() || null;
+        var createdAt = parseExcelDate(cell(row, ['创建时间', 'Created At', 'created_at']));
+        var payload = {
+          title: title.slice(0, 120),
+          description: String(cell(row, ['说明', '描述', '内容', 'Description', 'desc']) || ''),
+          priority: parsePriority(cell(row, ['优先级', 'Priority', 'priority'])),
+          status: status,
+          due_at: due.toISOString(),
+          completed_at: status === 'done' ? new Date().toISOString() : null,
+          owner_name: ownerName,
+          owner_email: ownerEmail,
+          assignees: people,
+          assignee_name: people.length ? people.map(function (a) { return a.name; }).join('、') : null,
+          assignee_email: people.length && people[0].email ? people[0].email : null
+        };
+        if (createdAt) payload.created_at = createdAt.toISOString();
+        var r = await cloud.database.from('aps').insert(payload).select();
+        if (r.error || !(r.data || []).length) {
+          fail++;
+          if (errs.length < 3) errs.push('第 ' + line + ' 行写入失败');
+          continue;
+        }
+        await cloud.database.from('ap_progress').insert({
+          ap_id: r.data[0].id, owner_name: uname(), content: '从 Excel 导入',
+          from_status: null, to_status: status
+        });
+        // 还原单元格内的多条进展记录，保留原更新时间与更新人
+        var history = parseProgress(cell(row, ['进展记录', '进展', 'Progress', 'progress']));
+        for (var j = 0; j < history.length; j++) {
+          var h = history[j];
+          var pg = { ap_id: r.data[0].id, owner_name: h.name, content: h.content, from_status: null, to_status: null };
+          if (h.time) pg.created_at = h.time.toISOString();
+          try { await cloud.database.from('ap_progress').insert(pg); }
+          catch (e) { console.warn('进展记录导入失败', h, e); }
+        }
+        created++;
+      }
+      await loadData();
+      toast('导入完成：更新 ' + updated + ' 条，新建 ' + created + ' 条，未变化 ' + same + ' 条' +
+        (fail ? '，跳过 ' + fail + ' 条（' + errs.join('；') + '）' : ''));
+    } catch (e) { handleError(e, '导入失败'); }
+    finally { btn.disabled = false; $('importFile').value = ''; }
+  }
+
+  /* ---------- 转交 ---------- */
+  function canTransfer(ap) {
+    if (ap.owner_id === uid()) return true;
+    var mail = uemail();
+    return !!mail && assigneeList(ap).some(function (a) {
+      return a.email && a.email.toLowerCase() === mail.toLowerCase();
+    });
+  }
+
+  function renderTransferExtraPicks() {
+    $('transferExtraPicks').innerHTML = transferExtra.map(function (a, i) {
+      return '<span class="extra-pick">' + esc(a.name) + ' · ' + esc(a.email) +
+        '<button type="button" data-remove-transfer="' + i + '" title="移除">&times;</button></span>';
+    }).join('');
+  }
+
+  function addTransferExtra() {
+    var email = $('transferExtraEmail').value.trim().toLowerCase(), name = $('transferExtraName').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('请输入有效的处理人邮箱'); return; }
+    if (transferExtra.some(function (a) { return a.email === email; })) { toast('已添加该处理人'); return; }
+    transferExtra.push({ email: email, name: name || nameByEmail(email, email.split('@')[0]) });
+    $('transferExtraEmail').value = ''; $('transferExtraName').value = '';
+    renderTransferExtraPicks();
+  }
+
+  function openTransfer(id) {
+    var ap = aps.filter(function (a) { return a.id === id; })[0];
+    if (!ap) return;
+    if (!canTransfer(ap)) { toast('只有发布人或当前处理人可以转交'); return; }
+    currentApId = id;
+    var current = assigneeList(ap).map(function (a) { return a.name + '（' + a.email + '）'; }).join('、') || '未指定';
+    $('transferCurrent').innerHTML = '<h3>' + esc(ap.title) + '</h3>' +
+      '<div class="kv" style="grid-template-columns:1fr;"><div>当前处理人：' + esc(current) + '</div></div>';
+    transferExtra = [];
+    $('transferReason').value = '';
+    $('transferMsg').textContent = '';
+    renderTransferExtraPicks();
+    renderPeoplePicker('transferAssignees', '暂无可选用户，请在下方填写对方邮箱');
+    $('transferModal').classList.remove('hidden');
+  }
+
+  async function submitTransfer() {
+    var ap = aps.filter(function (a) { return a.id === currentApId; })[0];
+    if (!ap) return;
+    var picked = [];
+    Array.prototype.forEach.call($('transferAssignees').querySelectorAll('input:checked'), function (cb) {
+      picked.push({ email: cb.value, name: cb.getAttribute('data-name') || nameByEmail(cb.value) });
+    });
+    transferExtra.forEach(function (a) {
+      if (!picked.some(function (p) { return p.email === a.email; })) picked.push({ email: a.email, name: a.name });
+    });
+    if (!picked.length) { $('transferMsg').textContent = '请至少选择或添加一位新处理人'; return; }
+    var oldNames = assigneeList(ap).map(function (a) { return a.name; });
+    var newNames = picked.map(function (a) { return a.name; });
+    var reason = $('transferReason').value.trim();
+    var btn = $('transferSubmit'); btn.disabled = true;
+    try {
+      var r = await cloud.database.from('aps').update({
+        assignees: picked,
+        assignee_name: newNames.join('、'),
+        assignee_email: picked.length ? picked[0].email : null
+      }).eq('id', ap.id).select();
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.length) throw new Error('转交失败，请刷新后重试');
+      var content = '转交：由 ' + (oldNames.length ? oldNames.join('、') : '未指定') + ' 转交给 ' + newNames.join('、') +
+        (reason ? '。说明：' + reason : '');
+      var pr = await cloud.database.from('ap_progress').insert({
+        ap_id: ap.id, owner_name: uname(), content: content,
+        from_status: ap.status, to_status: ap.status
+      });
+      if (pr.error) throw pr.error;
+      // 取消原处理人尚未发送的超期提醒，并让新处理人重新入队
+      var keep = [ap.owner_email].concat(picked.map(function (a) { return a.email; }))
+        .filter(Boolean).map(function (x) { return x.toLowerCase(); });
+      var pend = await cloud.database.from('mail_reminders').select('id,recipient_email')
+        .eq('ap_id', ap.id).eq('status', 'pending');
+      if (!pend.error && pend.data) {
+        for (var i = 0; i < pend.data.length; i++) {
+          var row = pend.data[i];
+          if (row.recipient_email && keep.indexOf(row.recipient_email.toLowerCase()) < 0) {
+            await cloud.database.from('mail_reminders').update({ status: 'cancelled' }).eq('id', row.id);
+          }
+        }
+      }
+      $('transferModal').classList.add('hidden');
+      $('detailModal').classList.add('hidden');
+      toast('已转交给 ' + newNames.join('、'));
+      await loadData();
+    } catch (e) { $('transferMsg').textContent = (e && e.message) || '转交失败，请重试'; }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- 新建 ---------- */
+  function openCreate() {
+    $('createTitle').value = ''; $('createDesc').value = '';
+    $('createPriority').value = 'normal';
+    var d = new Date(Date.now() + 3 * 86400000);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    $('createDue').value = d.toISOString().slice(0, 16);
+    extraAssignees = [];
+    renderExtraPicks();
+    renderAssigneePicker();
+    $('createModal').classList.remove('hidden');
+    $('createTitle').focus();
+  }
+
+  async function submitCreate() {
+    var title = $('createTitle').value.trim(), due = $('createDue').value;
+    if (!title) { toast('请填写标题'); return; }
+    if (!due) { toast('请选择截止时间'); return; }
+    var picked = [];
+    Array.prototype.forEach.call($('createAssignees').querySelectorAll('input:checked'), function (cb) {
+      picked.push({ email: cb.value, name: cb.getAttribute('data-name') || nameByEmail(cb.value) });
+    });
+    extraAssignees.forEach(function (a) {
+      if (!picked.some(function (p) { return p.email === a.email; })) picked.push({ email: a.email, name: a.name });
+    });
+    var pickedNames = picked.map(function (a) { return a.name; });
+    var btn = $('createSubmit'); btn.disabled = true;
+    try {
+      var payload = {
+        title: title,
+        description: $('createDesc').value.trim(),
+        priority: $('createPriority').value,
+        due_at: new Date(due).toISOString(),
+        status: 'todo',
+        owner_name: uname(),
+        owner_email: uemail() || null,
+        assignees: picked,
+        assignee_name: picked.length ? pickedNames.join('、') : null,
+        assignee_email: picked.length ? picked[0].email : null
+      };
+      var r = await cloud.database.from('aps').insert(payload).select();
+      if (r.error) throw r.error;
+      var created = (r.data || [])[0];
+      if (created) {
+        await cloud.database.from('ap_progress').insert({
+          ap_id: created.id, owner_name: uname(),
+          content: 'AP 已发布' + (picked.length ? '，指派给 ' + pickedNames.join('、') : ''),
+          from_status: null, to_status: 'todo'
+        });
+      }
+      $('createModal').classList.add('hidden');
+      toast('AP 已发布');
+      await loadData();
+    } catch (e) { handleError(e, '发布失败'); }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- 详情 / 进展 ---------- */
+  async function openDetail(id) {
+    var ap = aps.filter(function (a) { return a.id === id; })[0];
+    if (!ap) return;
+    currentApId = id;
+    var st = effStatus(ap), late = st === 'overdue';
+    var opts = ['todo', 'doing', 'done'].map(function (s) {
+      return '<option value="' + s + '"' + (ap.status === s ? ' selected' : '') + '>' + statusLabel(s) + '</option>';
+    }).join('');
+    var items = (progressMap[id] || []).map(function (p) {
+      return '<div class="tl-item"><div class="tl-meta">' + esc(displayFor(p.owner_id, p.owner_name) || '成员') + ' · ' + new Date(p.created_at).toLocaleString('zh-CN') + '</div>' +
+        '<div class="tl-text">' + esc(p.content) + '</div></div>';
+    }).join('') || '<div class="empty">还没有进展记录</div>';
+    var aNames = assigneeList(ap).map(function (a) { return a.name; }).join('、') || '未指定';
+    var html = '<div class="detail-info"><h3>' + esc(ap.title) + '</h3><p>' + esc(ap.description || '（无说明）') + '</p>' +
+      '<div class="kv"><div>发布人：' + esc(displayFor(ap.owner_id, ap.owner_name) || '未知') + '</div><div>处理人：' + esc(aNames) + '</div>' +
+      '<div>优先级：' + priorityText(ap.priority) + '</div><div>截止：' + new Date(ap.due_at).toLocaleString('zh-CN') + '</div>' +
+      '<div>当前状态：' + statusText(st) + '</div><div>发布时间：' + new Date(ap.created_at).toLocaleString('zh-CN') + '</div></div>' +
+      (late ? '<div class="warnbox">该 AP 已超期 ' + daysLate(ap.due_at) + ' 天，请尽快更新进展或标记为完成。</div>' : '') + '</div>' +
+      '<div class="field"><label for="detailStatus">更新状态</label><select id="detailStatus">' + opts + '</select></div>' +
+      '<div class="field"><label for="progressInput">进展记录</label><textarea id="progressInput" rows="3" placeholder="写一下当前进展、阻塞点或下一步动作"></textarea></div>' +
+      '<div class="timeline">' + items + '</div>' +
+      '<div class="mail-note">所有登录用户都可以更新进展；发布人或当前处理人可以转交；只有发布人可以删除该 AP。</div>';
+    $('detailBody').innerHTML = html;
+    $('detailFoot').innerHTML =
+      (ap.owner_id === uid() ? '<button id="deleteApBtn" class="btn btn-danger btn-sm">删除 AP</button>' : '') +
+      (canTransfer(ap) ? '<button id="transferApBtn" class="btn btn-ghost btn-sm">转交他人</button>' : '') +
+      '<button class="btn btn-ghost" data-close="detailModal">关闭</button><button id="saveProgressBtn" class="btn">保存进展</button>';
+    $('detailModal').classList.remove('hidden');
+  }
+
+  async function saveProgress() {
+    var ap = aps.filter(function (a) { return a.id === currentApId; })[0];
+    if (!ap) return;
+    var content = $('progressInput').value.trim(), newStatus = $('detailStatus').value;
+    if (!content && newStatus === ap.status) { toast('请填写进展内容或变更状态'); return; }
+    var btn = $('saveProgressBtn'); btn.disabled = true;
+    try {
+      if (content) {
+        var pr = await cloud.database.from('ap_progress').insert({
+          ap_id: ap.id, owner_name: uname(), content: content, from_status: ap.status, to_status: newStatus
+        });
+        if (pr.error) throw pr.error;
+      }
+      if (newStatus !== ap.status) {
+        var up = await cloud.database.from('aps').update({
+          status: newStatus, completed_at: newStatus === 'done' ? new Date().toISOString() : null
+        }).eq('id', ap.id).select();
+        if (up.error) throw up.error;
+        if (!up.data || !up.data.length) throw new Error('状态更新失败，请刷新后重试');
+      }
+      $('detailModal').classList.add('hidden');
+      toast('进展已保存');
+      await loadData();
+    } catch (e) { handleError(e, '保存失败'); }
+    finally { btn.disabled = false; }
+  }
+
+  async function deleteAp() {
+    if (!window.confirm('确定删除这条 AP 吗？相关进展记录也会一并删除。')) return;
+    try {
+      var r = await cloud.database.from('aps').delete().eq('id', currentApId).select();
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.length) throw new Error('只有发布人可以删除这条 AP');
+      $('detailModal').classList.add('hidden'); toast('AP 已删除'); await loadData();
+    } catch (e) { handleError(e, '删除失败'); }
+  }
+
+  /* ---------- 超期邮件接口（预留，暂不实际发送） ---------- */
+  async function queueOverdueReminders() {
+    var overdue = aps.filter(function (ap) { return ap.status !== 'done' && new Date(ap.due_at).getTime() < Date.now(); });
+    for (var i = 0; i < overdue.length; i++) {
+      var ap = overdue[i], recipients = [];
+      if (ap.owner_email) recipients.push({ email: ap.owner_email, name: displayFor(ap.owner_id, ap.owner_name) || '发布人' });
+      assigneeList(ap).forEach(function (a) {
+        if (a.email && a.email !== ap.owner_email && !recipients.some(function (x) { return x.email === a.email; })) {
+          recipients.push({ email: a.email, name: a.name || '处理人' });
+        }
+      });
+      for (var j = 0; j < recipients.length; j++) {
+        var r = recipients[j];
+        try {
+          var exists = await cloud.database.from('mail_reminders').select('id')
+            .eq('ap_id', ap.id).eq('recipient_email', r.email).eq('status', 'pending').limit(1);
+          if (exists.error || (exists.data && exists.data.length)) continue;
+          var subject = '【AP 超期提醒】' + ap.title;
+          var body = r.name + '，你好：\n\n你关注的 AP「' + ap.title + '」已超期 ' + daysLate(ap.due_at) + ' 天，截止时间：' + new Date(ap.due_at).toLocaleString('zh-CN') + '。\n请登录 AP 任务管理系统更新进展或标记为完成。';
+          var ins = await cloud.database.from('mail_reminders').insert({
+            ap_id: ap.id, recipient_email: r.email, recipient_name: r.name, subject: subject, body: body, status: 'pending'
+          });
+          if (!ins.error) await sendOverdueEmailStub({ to: r.email, subject: subject, body: body });
+        } catch (e) { /* 提醒队列失败不影响主界面 */ }
+      }
+    }
+    var rr = await cloud.database.from('mail_reminders').select('*').order('created_at', { ascending: false });
+    if (!rr.error) { reminders = rr.data || []; renderAll(); }
+  }
+
+  /* ---------- 事件 ---------- */
+  function bind() {
+    $('sendCodeBtn').addEventListener('click', sendEmailCode);
+    $('loginForm').addEventListener('submit', submitEmailOtp);
+    $('loginEmail').addEventListener('input', function () { pendingOtp = null; loginMsg(''); });
+    $('loginCode').addEventListener('input', function () { loginMsg(''); });
+    $('logoutBtn').addEventListener('click', async function () {
+      try { await cloud.auth.signOut(); } catch (e) {}
+      session = null; user = null; aps = []; progressMap = {}; profiles = []; reminders = []; profileMap = {}; profileRequired = false; extraAssignees = []; transferExtra = [];
+      $('userEmail').textContent = '';
+      showLogin();
+    });
+    $('refreshBtn').addEventListener('click', async function () {
+      try { await loadData(); toast('已刷新'); } catch (e) { handleError(e, '刷新失败'); }
+    });
+    $('exportBtn').addEventListener('click', exportExcel);
+    $('importBtn').addEventListener('click', function () { $('importFile').click(); });
+    $('importFile').addEventListener('change', function (e) {
+      if (e.target.files && e.target.files[0]) importExcel(e.target.files[0]);
+    });
+    $('newApBtn').addEventListener('click', openCreate);
+    $('createSubmit').addEventListener('click', submitCreate);
+    $('addExtraBtn').addEventListener('click', addExtraAssignee);
+    $('extraEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addExtraAssignee(); } });
+    $('extraPicks').addEventListener('click', function (e) {
+      var idx = e.target.getAttribute && e.target.getAttribute('data-remove-extra');
+      if (idx !== null && idx !== undefined) { extraAssignees.splice(Number(idx), 1); renderExtraPicks(); }
+    });
+    $('transferAddBtn').addEventListener('click', addTransferExtra);
+    $('transferExtraEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addTransferExtra(); } });
+    $('transferExtraPicks').addEventListener('click', function (e) {
+      var idx = e.target.getAttribute && e.target.getAttribute('data-remove-transfer');
+      if (idx !== null && idx !== undefined) { transferExtra.splice(Number(idx), 1); renderTransferExtraPicks(); }
+    });
+    $('transferSubmit').addEventListener('click', submitTransfer);
+    document.querySelector('.board').addEventListener('click', function (e) {
+      var card = e.target.closest('.card');
+      if (card) openDetail(Number(card.getAttribute('data-id')));
+    });
+    document.addEventListener('click', function (e) {
+      var close = e.target.getAttribute && e.target.getAttribute('data-close');
+      if (close) $(close).classList.add('hidden');
+      if (e.target.classList && e.target.classList.contains('modal') && !(e.target.id === 'profileModal' && profileRequired)) {
+        e.target.classList.add('hidden');
+      }
+    });
+    $('editNameBtn').addEventListener('click', function () { openProfile(false); });
+    $('saveRealNameBtn').addEventListener('click', saveRealName);
+    $('cancelProfileBtn').addEventListener('click', function () { if (!profileRequired) $('profileModal').classList.add('hidden'); });
+    $('realNameInput').addEventListener('input', function () { $('profileMsg').textContent = ''; });
+    $('detailFoot').addEventListener('click', function (e) {
+      if (e.target.id === 'saveProgressBtn') saveProgress();
+      if (e.target.id === 'deleteApBtn') deleteAp();
+      if (e.target.id === 'transferApBtn') openTransfer(currentApId);
+    });
+    $('searchInput').addEventListener('input', function (e) { filters.q = e.target.value; renderAll(); });
+    $('priorityFilter').addEventListener('change', function (e) { filters.priority = e.target.value; renderAll(); });
+    $('assigneeFilter').addEventListener('change', function (e) { filters.assignee = e.target.value; renderAll(); });
+    $('mineOnly').addEventListener('change', function (e) { filters.mine = e.target.checked; renderAll(); });
+    if (document.documentElement.classList.contains('device-mobile')) $('installBtn').classList.remove('hidden');
+    $('installBtn').addEventListener('click', async function () {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        return;
+      }
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+      toast(ios ? '请点底部「分享」→「添加到主屏幕」' : '请点浏览器菜单 →「安装应用 / 添加到主屏幕」');
+    });
+  }
+
+  var deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; });
+  window.addEventListener('appinstalled', function () { $('installBtn').classList.add('hidden'); });
+
+  bind();
+  if (initCloud()) restoreAuth();
+})();
+</script>
+<script>
+  // 原生 APP 内不注册 Service Worker（本地 scheme 下无意义且可能缓存旧版）
+  var isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  if (!isNativeApp && 'serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>

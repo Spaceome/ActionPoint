@@ -2,12 +2,8 @@
   "appId": "com.workbuddy.apmanager",
   "appName": "AP任务管理",
   "webDir": "www",
-  "server": {
-    "url": "https://ap-task-manager.app.workbuddy.host/?sharecode=H5N37P3LSD",
-    "androidScheme": "https"
-  },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": true
   },
   "plugins": {
     "SplashScreen": {
