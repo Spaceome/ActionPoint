@@ -362,7 +362,7 @@
 
 <div id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="workbuddy-cloud-sdk.js"></script>
 <script src="config.js"></script>
 <script>
 (function () {
@@ -453,7 +453,7 @@
   function initCloud() {
     var cfg = window.AP_CLOUD_CONFIG;
     if (!window.WorkBuddyCloud || !cfg) {
-      loginMsg('应用组件加载失败，请检查网络后刷新页面'); return false;
+      loginMsg('云服务组件未加载，请检查网络后重新启动 APP'); return false;
     }
     cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
       endpoint: cfg.endpoint,
@@ -461,6 +461,13 @@
       publishableKey: cfg.publishableKey
     });
     return true;
+  }
+
+  function ensureCloud() {
+    if (cloud) return true;
+    if (initCloud()) return true;
+    loginMsg('云服务组件未加载，请检查网络后重新启动 APP');
+    return false;
   }
 
   async function restoreAuth() {
@@ -488,6 +495,7 @@
   async function sendEmailCode() {
     var email = $('loginEmail').value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { loginMsg('请输入有效的邮箱地址'); return; }
+    if (!ensureCloud()) { $('sendCodeBtn').disabled = false; return; }
     $('sendCodeBtn').disabled = true; loginMsg('正在发送验证码…');
     try {
       var sent = await cloud.auth.sendOtp({ email: email });
@@ -502,6 +510,7 @@
     var email = $('loginEmail').value.trim(), code = $('loginCode').value.trim();
     if (!pendingOtp || pendingOtp.email !== email) { loginMsg('请先获取该邮箱的验证码'); return; }
     if (!/^\d{4,8}$/.test(code)) { loginMsg('请输入收到的数字验证码'); return; }
+    if (!ensureCloud()) return;
     $('loginSubmit').disabled = true; loginMsg('正在登录…');
     try {
       var v = await cloud.auth.verifyOtp({
